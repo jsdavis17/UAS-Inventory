@@ -77,10 +77,33 @@ export class InventoryItem {
     }
 
     /**
-     * Change the item's details. Not in the prototype yet (UC6, FR-EI-3, FR-EI-4).
+     * Change the item's details in this object. Fields left undefined keep their
+     * value. Like Holding, this is a copy of a row: Database.updateItem() saves it.
+     * Rules (blank names, quantities below what is checked out) are checked by
+     * InventoryService.validateItem() and Database.updateItem(), not here.
      * Replaces the UML's duplicate changeDetails() and editInventory().
-     * @param {object} details  fields to change
+     * Requirements: FR-EI-3, FR-EI-4 (UC6).
+     * @param {{name?: string, category?: string, description?: string,
+     *          location?: string, totalQuantity?: number, hazardous?: boolean}} details
      */
     update(details) {
+        if (details.name !== undefined) {
+            this.#name = details.name;
+        }
+        if (details.category !== undefined) {
+            this.#category = details.category;
+        }
+        if (details.description !== undefined) {
+            this.#description = details.description;
+        }
+        if (details.location !== undefined) {
+            this.#location = details.location;
+        }
+        if (details.totalQuantity !== undefined) {
+            this.#totalQuantity = details.totalQuantity;
+        }
+        if (details.hazardous !== undefined) {
+            this.#hazardous = !!details.hazardous;
+        }
     }
 }

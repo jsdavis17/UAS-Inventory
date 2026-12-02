@@ -4,7 +4,7 @@ import { User } from './User.js';
  * Administrator: inventory manager with full control.
  * Layer: Data. UML: Administrator extends User.
  * Inherits id, name and password from User (no repeated fields).
- * Requirements: SE.2. Not in the prototype yet (UC6 to UC8).
+ * Requirements: SE.2. Inventory editing (UC6) is built; UC7 and UC8 are not yet.
  */
 export class Administrator extends User {
     /** @returns {'Administrator'} */

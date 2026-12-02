@@ -15,7 +15,7 @@ export class Moderator extends User {
     }
 
     /**
-     * Requirements: FR-EI-1. Not in the prototype yet (UC6).
+     * Requirements: FR-EI-1 (UC6: add, edit and delete items).
      * @returns {boolean} true
      */
     canEditInventory() {

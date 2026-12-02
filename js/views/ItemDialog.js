@@ -77,8 +77,16 @@ export class ItemDialog {
      */
     render(state = {}) {
         const item = this.#database.getItemById(this.#itemId);
+
+        if (!item) {
+            this.#dialogs.close(this.#dialogs.getPrimary());
+            this.#toaster.show('That item no longer exists.', 'err');
+            return;
+        }
+
+        const user = this.#session.getCurrentUser();
         const a = this.#database.getAvailableQuantity(item.getId());
-        const mine = this.#database.getHolding(this.#session.getCurrentUser().getId(), item.getId());
+        const mine = this.#database.getHolding(user.getId(), item.getId());
         const holders = this.#database.getHoldingsForItem(item.getId());
 
         const body = `
@@ -112,6 +120,12 @@ export class ItemDialog {
             ${mine
                 ? `<p class="small">You hold ${mine.getQuantity()} of these. Return them from <button class="link" data-act="gomine">My items</button>.</p>`
                 : ''}
+            ${user.canEditInventory()
+                ? `<div class="actions edit-row">
+                       <button class="btn btn-sm" type="button" data-act="edititem" data-id="${item.getId()}">Edit item</button>
+                       <button class="btn btn-sm btn-danger" type="button" data-act="delitem" data-id="${item.getId()}">Delete item</button>
+                   </div>`
+                : ''}
         `;
 
         this.#dialogs.open(this.#dialogs.getPrimary(), this.#dialogs.frame(
@@ -131,6 +145,12 @@ export class ItemDialog {
      */
     submitCheckout() {
         const item = this.#database.getItemById(this.#itemId);
+
+        if (!item) {
+            this.render();
+            return;
+        }
+
         const raw = $('#coQty').value;
         const check = this.#inventoryService.parseQuantity(raw,
             this.#database.getAvailableQuantity(item.getId()), 'available');
@@ -232,9 +252,16 @@ export class ItemDialog {
      * Requirements: UI-7. Tests: TC-CO-01, TC-CO-04.
      * @param {{entry: import('../models/CheckOutHistory.js').CheckOutHistory,
      *          item: import('../models/InventoryItem.js').InventoryItem,
-     *          remaining: number}} result
+     *          remaining: number} | {error: string}} result
      */
     showConfirmation(result) {
+        // checkOut() refused, e.g. the item was deleted: redraw the details instead
+        if (result.error) {
+            this.#toaster.show(result.error, 'err');
+            this.render();
+            return;
+        }
+
         const entry = result.entry;
         const item = result.item;
 

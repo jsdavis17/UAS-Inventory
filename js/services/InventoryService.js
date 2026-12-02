@@ -122,6 +122,297 @@ export class InventoryService {
             InventoryService.DEFAULT_SAFETY_NOTES;
     }
 
+    /* Edit inventory (UC6) */
+
+    /** Longest text allowed in each item field, and the largest total quantity. */
+    static ITEM_LIMITS = {
+        name: 80,
+        category: 40,
+        location: 80,
+        description: 500,
+        totalQuantity: 99999
+    };
+
+    /**
+     * Check what was typed in the item form and tidy it up: trim text, turn the
+     * quantity into a number, and reuse an existing category's spelling when only
+     * the capitals differ, so "batteries" files under "Batteries".
+     * Replaces the UML's Inventory Item.editInventory() checks.
+     * Requirements: FR-EI-2, FR-EI-3, FR-EI-4, UI-9.
+     * @param {{name?: string, category?: string, description?: string,
+     *          location?: string, totalQuantity?: string | number,
+     *          hazardous?: boolean}} input  values as typed
+     * @param {number | null} itemId  the item being edited, or null for a new item
+     * @returns {{fields: {name: string, category: string, description: string,
+     *            location: string, totalQuantity: number, hazardous: boolean}}
+     *          | {errors: Record<string, string>}}  errors are keyed by field name
+     */
+    validateItem(input, itemId = null) {
+        const limits = InventoryService.ITEM_LIMITS;
+        const text = value => String(value ?? '').trim();
+        const errors = {};
+
+        const name = text(input.name);
+        const category = text(input.category);
+        const location = text(input.location);
+        const description = text(input.description);
+        const total = text(input.totalQuantity);
+
+        if (!name) {
+            errors.name = 'Enter a name.';
+        } else if (name.length > limits.name) {
+            errors.name = `Use ${limits.name} characters or fewer.`;
+        } else if (this.#database.getInventoryList().some(item =>
+                item.getId() !== itemId && item.getName().toLowerCase() === name.toLowerCase())) {
+            errors.name = 'Another item already has this name.';
+        }
+
+        if (!category) {
+            errors.category = 'Enter a category.';
+        } else if (category.length > limits.category) {
+            errors.category = `Use ${limits.category} characters or fewer.`;
+        }
+
+        if (!location) {
+            errors.location = 'Enter where the item is stored.';
+        } else if (location.length > limits.location) {
+            errors.location = `Use ${limits.location} characters or fewer.`;
+        }
+
+        if (description.length > limits.description) {
+            errors.description = `Use ${limits.description} characters or fewer.`;
+        }
+
+        if (!/^\d+$/.test(total)) {
+            errors.totalQuantity = 'Enter a whole number, 0 or more.';
+        } else if (+total > limits.totalQuantity) {
+            errors.totalQuantity = `Enter ${limits.totalQuantity} or less.`;
+        } else if (itemId != null) {
+            const out = this.#database.getCheckedOutQuantity(itemId);
+
+            if (+total < out) {
+                errors.totalQuantity = `${out} are checked out right now, so the total can’t be less than ${out}.`;
+            }
+        }
+
+        if (Object.keys(errors).length) {
+            return {
+                errors
+            };
+        }
+
+        const sameCategory = this.#database.getCategories()
+            .find(c => c.toLowerCase() === category.toLowerCase());
+
+        return {
+            fields: {
+                name,
+                category: sameCategory || category,
+                description,
+                location,
+                totalQuantity: +total,
+                hazardous: !!input.hazardous
+            }
+        };
+    }
+
+    /**
+     * Add an item and log it. Requirements: FR-EI-1, FR-EI-2.
+     * @param {User} member  must be a Moderator or Administrator
+     * @param {object} input  form values, see validateItem()
+     * @returns {{item: InventoryItem, entry: CheckOutHistory}
+     *          | {errors: Record<string, string>} | {error: string}}
+     */
+    addItem(member, input) {
+        const denied = this.#checkCanEdit(member);
+
+        if (denied) {
+            return denied;
+        }
+
+        const check = this.validateItem(input, null);
+
+        if (check.errors) {
+            return check;
+        }
+
+        const item = this.#database.addItem(check.fields);
+        const entry = this.#database.addHistory({
+            memberId: member.getId(),
+            action: 'item-add',
+            itemId: item.getId(),
+            itemName: item.getName(),
+            quantity: item.getTotalQuantity(),
+            detail: 'Added to the inventory'
+        });
+
+        return {
+            item,
+            entry
+        };
+    }
+
+    /**
+     * Change an item's details and log what changed. Saving with nothing changed
+     * writes nothing and returns entry: null.
+     * Requirements: FR-EI-1, FR-EI-3, FR-EI-4.
+     * @param {User} member  must be a Moderator or Administrator
+     * @param {number} itemId
+     * @param {object} input  form values, see validateItem()
+     * @returns {{item: InventoryItem, entry: CheckOutHistory | null}
+     *          | {errors: Record<string, string>} | {error: string}}
+     */
+    updateItem(member, itemId, input) {
+        const denied = this.#checkCanEdit(member);
+
+        if (denied) {
+            return denied;
+        }
+
+        const before = this.#database.getItemById(itemId);
+
+        if (!before) {
+            return {
+                error: 'That item no longer exists.'
+            };
+        }
+
+        const check = this.validateItem(input, itemId);
+
+        if (check.errors) {
+            return check;
+        }
+
+        const changes = InventoryService.#describeChanges(before, check.fields);
+
+        if (!changes.length) {
+            return {
+                item: before,
+                entry: null
+            };
+        }
+
+        const item = this.#database.updateItem(itemId, check.fields);
+
+        if (item.error) {
+            return item;
+        }
+
+        const entry = this.#database.addHistory({
+            memberId: member.getId(),
+            action: 'item-edit',
+            itemId,
+            itemName: item.getName(),
+            quantity: item.getTotalQuantity(),
+            detail: changes.join('; ')
+        });
+
+        return {
+            item,
+            entry
+        };
+    }
+
+    /**
+     * Delete an item and log it. Refused while any units are checked out.
+     * Past history entries keep the item's name.
+     * Requirements: FR-EI-1, FR-EI-5.
+     * @param {User} member  must be a Moderator or Administrator
+     * @param {number} itemId
+     * @returns {{item: InventoryItem, entry: CheckOutHistory} | {error: string}}
+     */
+    removeItem(member, itemId) {
+        const denied = this.#checkCanEdit(member);
+
+        if (denied) {
+            return denied;
+        }
+
+        const item = this.#database.getItemById(itemId);
+
+        if (!item) {
+            return {
+                error: 'That item no longer exists.'
+            };
+        }
+
+        const out = this.#database.getCheckedOutQuantity(itemId);
+
+        if (out > 0) {
+            return {
+                error: `${out} ${out === 1 ? 'is' : 'are'} still checked out. They must be returned before the item can be deleted.`
+            };
+        }
+
+        const removed = this.#database.removeItem(itemId);
+
+        if (removed !== true) {
+            return removed;
+        }
+
+        const entry = this.#database.addHistory({
+            memberId: member.getId(),
+            action: 'item-remove',
+            itemId,
+            itemName: item.getName(),
+            quantity: item.getTotalQuantity(),
+            detail: 'Deleted from the inventory'
+        });
+
+        return {
+            item,
+            entry
+        };
+    }
+
+    /**
+     * The service checks the role too, so a faked button can't edit the inventory.
+     * Requirements: FR-EI-1, FR-GN-1.
+     * @param {User | null} member
+     * @returns {{error: string} | null}
+     */
+    #checkCanEdit(member) {
+        if (!member || !member.canEditInventory()) {
+            return {
+                error: 'Your role can’t edit the inventory.'
+            };
+        }
+
+        return null;
+    }
+
+    /**
+     * Short notes on what an edit changes, for the history entry.
+     * @param {InventoryItem} before
+     * @param {{name: string, category: string, description: string,
+     *          location: string, totalQuantity: number, hazardous: boolean}} after
+     * @returns {string[]} empty when nothing changed
+     */
+    static #describeChanges(before, after) {
+        const changes = [];
+
+        if (before.getName() !== after.name) {
+            changes.push(`Name “${before.getName()}” → “${after.name}”`);
+        }
+        if (before.getCategory() !== after.category) {
+            changes.push(`Category ${before.getCategory()} → ${after.category}`);
+        }
+        if (before.getLocation() !== after.location) {
+            changes.push(`Location ${before.getLocation()} → ${after.location}`);
+        }
+        if (before.getTotalQuantity() !== after.totalQuantity) {
+            changes.push(`Total ${before.getTotalQuantity()} → ${after.totalQuantity}`);
+        }
+        if (before.isHazardous() !== after.hazardous) {
+            changes.push(after.hazardous ? 'Marked hazardous' : 'No longer hazardous');
+        }
+        if (before.getDescription() !== after.description) {
+            changes.push('Description changed');
+        }
+
+        return changes;
+    }
+
     /* Check out (UC4) and check in (UC5) */
 
     /**
@@ -136,10 +427,18 @@ export class InventoryService {
      * @param {number} quantity
      * @param {boolean} hazardAcknowledged
      * @returns {{entry: CheckOutHistory, item: InventoryItem, remaining: number}
-     *          | {error: string}}
+     *          | {error: string}}  error also when the item no longer exists
      */
     checkOut(member, itemId, quantity, hazardAcknowledged) {
         const item = this.#database.getItemById(itemId);
+
+        // Items can be deleted now (UC6), so a stale ID must not crash
+        if (!item) {
+            return {
+                error: 'That item no longer exists.'
+            };
+        }
+
         const check = this.parseQuantity(quantity,
             this.#database.getAvailableQuantity(itemId), 'available');
 

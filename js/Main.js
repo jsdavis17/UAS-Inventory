@@ -5,6 +5,7 @@ import { Dialogs, Toaster } from './ui/Dialogs.js';
 import { LoginView } from './views/LoginView.js';
 import { InventoryView } from './views/InventoryView.js';
 import { ItemDialog } from './views/ItemDialog.js';
+import { ItemEditor } from './views/ItemEditor.js';
 import { MyItemsView } from './views/MyItemsView.js';
 import { MembersView } from './views/MembersView.js';
 import { $, esc } from './utils.js';
@@ -56,6 +57,8 @@ export class Main {
     #inventoryView;
     /** @type {ItemDialog} */
     #itemDialog;
+    /** @type {ItemEditor} */
+    #itemEditor;
     /** @type {MyItemsView} */
     #myItemsView;
     /** @type {MembersView} */
@@ -90,13 +93,15 @@ export class Main {
 
         this.#loginView = new LoginView($('#app'), this.#session, this.#database,
             user => this.handleSignedIn(user));
-        this.#inventoryView = new InventoryView(this.#mainArea, this.#database,
+        this.#inventoryView = new InventoryView(this.#mainArea, this.#database, this.#session,
             this.#inventoryService, itemId => this.#itemDialog.open(itemId));
         this.#itemDialog = new ItemDialog(this.#dialogs, this.#toaster, this.#database,
             this.#session, this.#inventoryService, () => {
                 this.#dialogs.closeAll();
                 this.showView('mine');
             });
+        this.#itemEditor = new ItemEditor(this.#dialogs, this.#toaster, this.#database,
+            this.#session, this.#inventoryService, itemId => this.#itemDialog.open(itemId));
         this.#myItemsView = new MyItemsView(this.#mainArea, this.#database, this.#session,
             this.#inventoryService, this.#toaster);
         this.#membersView = new MembersView(this.#mainArea, this.#database);
@@ -228,13 +233,14 @@ export class Main {
         } else if (action === 'closedlg') {
             this.#dialogs.close(this.#dialogs.getPrimary());
         } else if (!this.#loginView.handleAction(action, el) &&
-            !this.#inventoryView.handleAction(action, el)) {
+            !this.#inventoryView.handleAction(action, el) &&
+            !this.#itemEditor.handleAction(action, el)) {
             this.#itemDialog.handleAction(action, el);
         }
     }
 
     /**
-     * Document submit listener: login, check-out and return forms.
+     * Document submit listener: login, check-out, item editor and return forms.
      * @param {SubmitEvent} event
      */
     handleSubmit(event) {
@@ -245,6 +251,8 @@ export class Main {
             this.#loginView.handleSubmit();
         } else if (form.id === 'coForm') {
             this.#itemDialog.submitCheckout();
+        } else if (form.id === 'itemForm') {
+            this.#itemEditor.submit();
         } else if (form.dataset.ret) {
             this.#myItemsView.submitReturn(+form.dataset.ret);
         }

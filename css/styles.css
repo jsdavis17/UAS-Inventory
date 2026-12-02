@@ -474,3 +474,56 @@ dialog::backdrop {
     }
 }
     
+
+/* Item editor (UC6) */
+textarea {
+    font: inherit;
+    padding: 4px 6px;
+    border: 1px solid #888;
+    width: 100%;
+    resize: vertical;
+}
+
+textarea[aria-invalid="true"] {
+    border-color: #c00;
+}
+
+.page-hd {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.qty-fld {
+    max-width: 160px;
+}
+
+.edit-row {
+    justify-content: flex-start;
+    border-top: 1px solid #ccc;
+    padding-top: 10px;
+}
+
+.btn-danger {
+    background: #b00020;
+    border-color: #800018;
+    color: #fff;
+}
+
+.btn-danger:hover {
+    background: #8c001a;
+}
+
+@media (max-width: 520px) {
+    .two-col {
+        grid-template-columns: 1fr;
+    }
+}

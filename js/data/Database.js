@@ -476,27 +476,20 @@ export class Database {
      * @returns {InventoryItem | {error: string}}
      */
     updateItem(itemId, details) {
-        const current = this.#query('SELECT * FROM items WHERE id = ?', [itemId])[0];
-        if (!current) {
+        const item = this.getItemById(itemId);
+        if (!item) {
             return { error: `No item with ID ${itemId}.` };
         }
-        const merged = {
-            name: details.name ?? current.name,
-            category: details.category ?? current.category,
-            description: details.description ?? current.description,
-            location: details.location ?? current.location,
-            totalQuantity: details.totalQuantity ?? current.total_quantity,
-            hazardous: details.hazardous ?? current.hazardous === 1
-        };
+        item.update(details);
         const checkedOut = this.getCheckedOutQuantity(itemId);
-        if (merged.totalQuantity < checkedOut) {
+        if (item.getTotalQuantity() < checkedOut) {
             return { error: `Total quantity cannot be below the ${checkedOut} units checked out.` };
         }
         this.#run(`UPDATE items SET name = ?, category = ?, description = ?, location = ?,
                                     total_quantity = ?, hazardous = ?
                    WHERE id = ?`,
-            [merged.name, merged.category, merged.description, merged.location,
-                merged.totalQuantity, merged.hazardous ? 1 : 0, itemId]);
+            [item.getName(), item.getCategory(), item.getDescription(), item.getLocation(),
+                item.getTotalQuantity(), item.isHazardous() ? 1 : 0, itemId]);
         this.saveData();
         return this.getItemById(itemId);
     }
@@ -646,7 +639,10 @@ export class Database {
     /**
      * Create and store a log entry with the next ID and the current time.
      * Replaces: tx(). Requirements: FR-CO-6, FR-CI-4, SA.3, SE.1.
-     * @param {{memberId: string, action: 'checkout' | 'checkin', itemId: number,
+     * The item-* actions record inventory edits (UC6) by Moderators and Administrators.
+     * @param {{memberId: string,
+     *          action: 'checkout' | 'checkin' | 'item-add' | 'item-edit' | 'item-remove',
+     *          itemId: number,
      *          itemName: string, quantity: number, detail?: string,
      *          hazardAcknowledged?: boolean}} fields
      * @returns {CheckOutHistory}

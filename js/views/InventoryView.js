@@ -1,4 +1,5 @@
 import { Database } from '../data/Database.js';
+import { Session } from '../services/Session.js';
 import { InventoryService } from '../services/InventoryService.js';
 import { $, esc, hazardBadge } from '../utils.js';
 
@@ -7,13 +8,16 @@ import { $, esc, hazardBadge } from '../utils.js';
  * Layer: Presentation.
  * Replaces: viewInventory(), renderList(), the clearInv action, the q and fcat
  * parts of onFilter(), ui.inv.
- * Requirements: UI-3, UI-5, FR-SF-1 to FR-SF-3.
+ * Requirements: UI-3, UI-5, FR-SF-1 to FR-SF-3. Shows "Add item" to users who can
+ * edit the inventory (FR-EI-1); ItemEditor handles the click.
  */
 export class InventoryView {
     /** @type {HTMLElement} */
     #root;
     /** @type {Database} */
     #database;
+    /** @type {Session} */
+    #session;
     /** @type {InventoryService} */
     #inventoryService;
     /** @type {(itemId: number) => void} opens the item dialog */
@@ -24,12 +28,14 @@ export class InventoryView {
     /**
      * @param {HTMLElement} root
      * @param {Database} database
+     * @param {Session} session  to show "Add item" only to editors
      * @param {InventoryService} inventoryService
      * @param {(itemId: number) => void} onOpenItem
      */
-    constructor(root, database, inventoryService, onOpenItem) {
+    constructor(root, database, session, inventoryService, onOpenItem) {
         this.#root = root;
         this.#database = database;
+        this.#session = session;
         this.#inventoryService = inventoryService;
         this.#onOpenItem = onOpenItem;
         this.#filters = {
@@ -43,9 +49,13 @@ export class InventoryView {
      */
     render() {
         const f = this.#filters;
+        const canEdit = this.#session.getCurrentUser().canEditInventory();
 
         this.#root.innerHTML = `
-            <h1>Inventory</h1>
+            <div class="page-hd">
+                <h1>Inventory</h1>
+                ${canEdit ? '<button class="btn btn-primary" type="button" data-act="additem">Add item</button>' : ''}
+            </div>
             <p class="stats" id="stats"></p>
             <form class="toolbar" role="search" data-noop="1">
                 <div class="fld grow">
@@ -161,7 +171,7 @@ export class InventoryView {
 
     /**
      * "Show all items": clear search and category. Replaces: the clearInv action.
-     * Tests: TC-SF-04 (currently failing, defect D-01).
+     * Tests: TC-SF-04.
      */
     clearFilters() {
         this.#filters = {

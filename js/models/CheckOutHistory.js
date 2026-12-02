@@ -19,7 +19,8 @@ export class CheckOutHistory {
 
     /**
      * @param {{id: number, timestamp: number, memberId: string,
-     *          action: 'checkout' | 'checkin', itemId: number, itemName: string,
+     *          action: 'checkout' | 'checkin' | 'item-add' | 'item-edit' | 'item-remove',
+     *          itemId: number, itemName: string,
      *          quantity: number, detail?: string, hazardAcknowledged?: boolean}} fields
      */
     constructor(fields) {
@@ -49,7 +50,10 @@ export class CheckOutHistory {
         return this.#memberId;
     }
 
-    /** @returns {'checkout' | 'checkin'} */
+    /**
+     * item-* entries record inventory edits (UC6); quantity is then the item's total.
+     * @returns {'checkout' | 'checkin' | 'item-add' | 'item-edit' | 'item-remove'}
+     */
     getAction() {
         return this.#action;
     }
