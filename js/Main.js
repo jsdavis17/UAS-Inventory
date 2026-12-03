@@ -8,6 +8,7 @@ import { ItemDialog } from './views/ItemDialog.js';
 import { ItemEditor } from './views/ItemEditor.js';
 import { MyItemsView } from './views/MyItemsView.js';
 import { MembersView } from './views/MembersView.js';
+import { HistoryView } from './views/HistoryView.js';
 import { $, esc } from './utils.js';
 
 /**
@@ -20,9 +21,9 @@ import { $, esc } from './utils.js';
  */
 export class Main {
     /**
-     * Tabs in the header: Inventory, My items, Members.
+     * Tabs in the header: Inventory, My items, History, Members.
      * allowed(user) says whether that user's role may open the tab.
-     * Requirements: FR-LI-5.
+     * Requirements: FR-LI-5, FR-ED-6 (History for Moderators and Administrators).
      */
     static TABS = [{
             id: 'inventory',
@@ -33,6 +34,11 @@ export class Main {
             id: 'mine',
             label: 'My items',
             allowed: user => true
+        },
+        {
+            id: 'history',
+            label: 'History',
+            allowed: user => user.canViewHistory()
         },
         {
             id: 'members',
@@ -63,7 +69,9 @@ export class Main {
     #myItemsView;
     /** @type {MembersView} */
     #membersView;
-    /** @type {'inventory' | 'mine' | 'members'} */
+    /** @type {HistoryView} */
+    #historyView;
+    /** @type {'inventory' | 'mine' | 'history' | 'members'} */
     #currentView;
     /**
      * The <main> box the views draw into. Built once in start() and put back by
@@ -105,6 +113,8 @@ export class Main {
         this.#myItemsView = new MyItemsView(this.#mainArea, this.#database, this.#session,
             this.#inventoryService, this.#toaster);
         this.#membersView = new MembersView(this.#mainArea, this.#database);
+        this.#historyView = new HistoryView(this.#mainArea, this.#database, this.#session,
+            this.#inventoryService);
         this.#currentView = 'inventory';
 
         document.addEventListener('click', e => this.handleClick(e));
@@ -160,6 +170,8 @@ export class Main {
             this.#myItemsView.render();
         } else if (this.#currentView === 'members') {
             this.#membersView.render();
+        } else if (this.#currentView === 'history') {
+            this.#historyView.render();
         } else {
             this.#inventoryView.render();
         }
@@ -169,7 +181,7 @@ export class Main {
      * Switch tabs, refusing any tab the user's role doesn't allow.
      * Replaces: the tab and gomine actions.
      * Requirements: FR-GN-1.
-     * @param {'inventory' | 'mine' | 'members'} viewId
+     * @param {'inventory' | 'mine' | 'history' | 'members'} viewId
      */
     showView(viewId) {
         const tab = Main.TABS.find(t => t.id === viewId);
@@ -234,6 +246,7 @@ export class Main {
             this.#dialogs.close(this.#dialogs.getPrimary());
         } else if (!this.#loginView.handleAction(action, el) &&
             !this.#inventoryView.handleAction(action, el) &&
+            !this.#historyView.handleAction(action, el) &&
             !this.#itemEditor.handleAction(action, el)) {
             this.#itemDialog.handleAction(action, el);
         }
@@ -259,16 +272,19 @@ export class Main {
     }
 
     /**
-     * Document input listener (search box). Fix D-01: the search box is handled
-     * here only, not in handleChange.
+     * Document input listener (inventory and history search boxes). Fix D-01: the
+     * search boxes are handled here only, not in handleChange.
      * @param {Event} event
      */
     handleInput(event) {
-        this.#inventoryView.handleInput(event);
+        if (!this.#inventoryView.handleInput(event)) {
+            this.#historyView.handleInput(event);
+        }
     }
 
     /**
-     * Document change listener: category filter and hazard checkbox only.
+     * Document change listener: category filter, hazard checkbox, and the
+     * history page's member, item, type and date filters.
      * @param {Event} event
      */
     handleChange(event) {
@@ -277,7 +293,9 @@ export class Main {
             return;
         }
 
-        this.#inventoryView.handleInput(event);
+        if (!this.#inventoryView.handleInput(event)) {
+            this.#historyView.handleInput(event);
+        }
     }
 }
 

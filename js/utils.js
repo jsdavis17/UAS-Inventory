@@ -49,6 +49,22 @@ export function formatTime(timestamp) {
 }
 
 /**
+ * Format a timestamp with the year, like "Nov 4, 2026, 2:18 PM", for the
+ * transaction history, which can span more than one year. Requirements: FR-ED-6.
+ * @param {number} timestamp
+ * @returns {string}
+ */
+export function formatDateTime(timestamp) {
+    return new Date(timestamp).toLocaleString([], {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit'
+    });
+}
+
+/**
  * Mark an input invalid and show its error text. Replaces: fieldErr().
  * Requirements: UI-9. Tests: TC-CI-03.
  * @param {string} inputId  error element is "e-" + inputId
