@@ -660,7 +660,8 @@ export class Database {
     }
 
     /**
-     * Read-only list of entries, oldest first. Not shown on any screen yet (FR-ED-6).
+     * Read-only list of entries, oldest first. InventoryService.searchHistory()
+     * filters it for the History tab (FR-ED-6).
      * Entries are never edited or deleted (FR-GN-2, SE.5).
      * @returns {CheckOutHistory[]}
      */
