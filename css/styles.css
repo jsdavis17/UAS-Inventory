@@ -111,6 +111,7 @@ code,
 input[type=text],
 input[type=search],
 input[type=password],
+input[type=date],
 select {
     font: inherit;
     padding: 4px 6px;
@@ -526,4 +527,18 @@ textarea[aria-invalid="true"] {
     .two-col {
         grid-template-columns: 1fr;
     }
+}
+
+/* Transaction history */
+.toolbar .date-fld {
+    flex: 0 1 150px;
+}
+
+.hist-tbl td {
+    white-space: nowrap;
+}
+
+.hist-tbl .detail {
+    white-space: normal;
+    min-width: 180px;
 }
