@@ -5,7 +5,8 @@ import { User } from '../models/User.js';
 import { Holding } from '../models/Holding.js';
 
 /**
- * InventoryService: search, quantity checks, check-out, check-in and hazard rules.
+ * InventoryService: search, quantity checks, check-out, check-in, hazard rules and
+ * transaction history search.
  * Layer: Business. New (takes search(), filter() and editInventory() off the UML's
  * Inventory Item, and absorbs the safety notes).
  * Replaces: filteredItems(), parseQty(), the data changes in finishCheckout() and
@@ -69,6 +70,123 @@ export class InventoryService {
 
             return true;
         }).sort((a, b) => a.getName().localeCompare(b.getName()));
+    }
+
+    /* Transaction history (UC8) */
+
+    /**
+     * Log entries matching the search text, member, item, transaction type and date
+     * range, newest first. An empty filter matches everything. Only Moderators and
+     * Administrators may read the log. Entries are only read here, never changed
+     * (FR-GN-2, SE.5).
+     * Requirements: FR-ED-6, FR-GN-1, UC8 exception "no entries found".
+     * @param {User} member  must be a Moderator or Administrator
+     * @param {{text?: string, memberId?: string, itemId?: string,
+     *          action?: string, from?: string, to?: string}} filters
+     *        text: matches the transaction ID, item name, member ID or name, type
+     *        and details. from and to: 'YYYY-MM-DD' from a date input, both days
+     *        included.
+     * @returns {{entries: CheckOutHistory[]} | {error: string, field?: string}}
+     *          field names the filter in error ('from' or 'to')
+     */
+    searchHistory(member, filters) {
+        if (!member || !member.canViewHistory()) {
+            return {
+                error: 'Your role can’t view the transaction history.'
+            };
+        }
+
+        const q = (filters.text || '').trim().toLowerCase();
+        const from = InventoryService.#parseDay(filters.from, false);
+        const to = InventoryService.#parseDay(filters.to, true);
+
+        if (Number.isNaN(from)) {
+            return {
+                error: 'Enter a valid From date.',
+                field: 'from'
+            };
+        }
+        if (Number.isNaN(to)) {
+            return {
+                error: 'Enter a valid To date.',
+                field: 'to'
+            };
+        }
+        if (from !== null && to !== null && from > to) {
+            return {
+                error: 'The From date must be on or before the To date.',
+                field: 'to'
+            };
+        }
+
+        // Look names up once, not once per entry. Removed members show their ID only.
+        const names = new Map(this.#database.getUsers().map(u => [u.getId(), u.getName()]));
+
+        return {
+            entries: this.#database.getHistory().filter(entry => {
+                if (filters.memberId && entry.getMemberId() !== filters.memberId) {
+                    return false;
+                }
+                if (filters.itemId && entry.getItemId() !== +filters.itemId) {
+                    return false;
+                }
+                if (filters.action && entry.getAction() !== filters.action) {
+                    return false;
+                }
+                if (from !== null && entry.getTimestamp() < from) {
+                    return false;
+                }
+                if (to !== null && entry.getTimestamp() > to) {
+                    return false;
+                }
+
+                if (q) {
+                    const words = [
+                        entry.getDisplayId(),
+                        entry.getItemName(),
+                        entry.getMemberId(),
+                        names.get(entry.getMemberId()) || '',
+                        entry.getActionLabel(),
+                        entry.getDetail()
+                    ].join(' ').toLowerCase();
+
+                    if (!words.includes(q)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }).reverse()
+        };
+    }
+
+    /**
+     * Turn a 'YYYY-MM-DD' date input value into a local-time timestamp.
+     * @param {string | undefined} value
+     * @param {boolean} endOfDay  true for the last millisecond of that day
+     * @returns {number | null} null when empty, NaN when not a real date
+     */
+    static #parseDay(value, endOfDay) {
+        if (!value) {
+            return null;
+        }
+
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+
+        if (!match) {
+            return NaN;
+        }
+
+        const date = endOfDay ?
+            new Date(+match[1], match[2] - 1, +match[3], 23, 59, 59, 999) :
+            new Date(+match[1], match[2] - 1, +match[3]);
+
+        // Reject dates like 2026-02-31 that roll over into the next month
+        if (date.getMonth() !== match[2] - 1) {
+            return NaN;
+        }
+
+        return date.getTime();
     }
 
     /* Validation */
