@@ -76,4 +76,9 @@ export class User {
     canEditDatabase() {
         return false;
     }
+
+    /** @returns {boolean} false for regular members (FR-ED-6) */
+    canViewHistory() {
+        return false;
+    }
 }

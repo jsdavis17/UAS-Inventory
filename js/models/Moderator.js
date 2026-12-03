@@ -1,7 +1,8 @@
 import { User } from './User.js';
 
 /**
- * Moderator: club officer who can edit inventory records.
+ * Moderator: club officer who can edit inventory records and view the
+ * transaction history.
  * Layer: Data. UML: Moderator extends User.
  * Inherits id, name and password from User (no repeated fields).
  *
@@ -19,6 +20,15 @@ export class Moderator extends User {
      * @returns {boolean} true
      */
     canEditInventory() {
+        return true;
+    }
+
+    /**
+     * Requirements: FR-ED-6 (view, search and filter the transaction log).
+     * Moderators make the item-* entries (UC6), so they can review the log too.
+     * @returns {boolean} true
+     */
+    canViewHistory() {
         return true;
     }
 }

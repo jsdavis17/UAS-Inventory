@@ -7,6 +7,18 @@
  * Requirements: FR-CO-6, FR-CI-4, SA.3, SE.1.
  */
 export class CheckOutHistory {
+    /**
+     * Readable name of each transaction type, for the history table and its
+     * Type filter. Requirements: FR-ED-6.
+     */
+    static ACTION_LABELS = {
+        'checkout': 'Check out',
+        'checkin': 'Check in',
+        'item-add': 'Item added',
+        'item-edit': 'Item edited',
+        'item-remove': 'Item removed'
+    };
+
     #id;
     #timestamp;
     #memberId;
@@ -56,6 +68,14 @@ export class CheckOutHistory {
      */
     getAction() {
         return this.#action;
+    }
+
+    /**
+     * Readable transaction type, e.g. "Check out". Requirements: FR-ED-6.
+     * @returns {string}
+     */
+    getActionLabel() {
+        return CheckOutHistory.ACTION_LABELS[this.#action] || this.#action;
     }
 
     /** @returns {number} */
