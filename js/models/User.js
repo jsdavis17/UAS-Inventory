@@ -14,16 +14,22 @@ export class User {
     #id;
     #name;
     #passwordHash;
+    #email;
+    #active;
 
     /**
      * @param {string} id            ERAU Student ID
      * @param {string} name
      * @param {string} passwordHash  bcrypt hash; the plain password is never stored
+     * @param {string} [email]
+     * @param {boolean} [active]     false once an Administrator deactivates the account
      */
-    constructor(id, name, passwordHash) {
+    constructor(id, name, passwordHash, email = '', active = true) {
         this.#id = id;
         this.#name = name;
         this.#passwordHash = passwordHash;
+        this.#email = email;
+        this.#active = active;
     }
 
     /** @returns {string} */
@@ -34,6 +40,14 @@ export class User {
     /** @returns {string} */
     getName() {
         return this.#name;
+    }
+
+    /**
+     * Requirements: UC7 step 4 (the member form asks for an email).
+     * @returns {string}
+     */
+    getEmail() {
+        return this.#email;
     }
 
     /**
@@ -55,11 +69,12 @@ export class User {
     }
 
     /**
-     * Not in the prototype yet (FR-EM-5, FR-LI-4 deactivated account).
+     * False for a deactivated account, which can't sign in.
+     * Requirements: FR-EM-5, FR-LI-4.
      * @returns {boolean}
      */
     isActive() {
-        return true;
+        return this.#active;
     }
 
     /** @returns {boolean} false for regular members (FR-EI-1) */

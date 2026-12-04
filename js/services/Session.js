@@ -27,14 +27,21 @@ export class Session {
         prepareDummyHash();
     }
 
+    /** Shown when a deactivated member signs in (UC1 exception, FR-LI-4). */
+    static DEACTIVATED_MESSAGE =
+        'This account has been deactivated. Contact a club officer to have it turned back on.';
+
     /**
      * Check the Student ID and password and start a session if they match.
      * Blank-field messages stay in LoginView; this only checks credentials.
-     * Requirements: FR-LI-2, FR-LI-3, FR-LI-4. Tests: TC-LI-01, TC-LI-02, TC-LI-03.
+     * A deactivated account is refused with its own message, but only after the
+     * password matches, so the message can't be used to find out which IDs exist.
+     * Requirements: FR-LI-2, FR-LI-3, FR-LI-4, FR-EM-5.
+     * Tests: TC-LI-01, TC-LI-02, TC-LI-03.
      * @param {string} studentId
      * @param {string} password
      * @returns {{user: User} | {error: string}}
-     *          error: "Student ID or password is incorrect."
+     *          error: "Student ID or password is incorrect." or DEACTIVATED_MESSAGE
      */
     login(studentId, password) {
         const user = this.#database.getUserById(studentId);
@@ -47,6 +54,12 @@ export class Session {
         if (!user || !user.checkPassword(password)) {
             return {
                 error: 'Student ID or password is incorrect.'
+            };
+        }
+
+        if (!user.isActive()) {
+            return {
+                error: Session.DEACTIVATED_MESSAGE
             };
         }
 
@@ -79,6 +92,17 @@ export class Session {
      */
     getCurrentUser() {
         return this.#currentUser;
+    }
+
+    /**
+     * Read the signed-in member again after their account was edited (for example
+     * an Administrator changing their own name), so the header shows the new
+     * details. User objects are copies of rows, like Holding.
+     */
+    refreshCurrentUser() {
+        if (this.#currentUser) {
+            this.#currentUser = this.#database.getUserById(this.#currentUser.getId()) || null;
+        }
     }
 
     /**

@@ -39,6 +39,18 @@ export class Database {
     static STORAGE_KEY = 'uas-inventory.v2.sqlite';
     /** Password of every seeded test account. Meets the rules in Credentials.js. */
     static TEST_PASSWORD = 'Uas2026!';
+    /**
+     * The seeded test accounts. LoginView lists only these, because accounts an
+     * Administrator adds don't use TEST_PASSWORD.
+     * @type {{id: string, name: string, email: string,
+     *         role: 'User' | 'Moderator' | 'Administrator'}[]}
+     */
+    static SEED_USERS = [
+        { id: '3001031', name: 'Jim Doe', email: 'jim.doe@example.edu', role: 'User' },
+        { id: '3001042', name: 'Janice Doe', email: 'janice.doe@example.edu', role: 'User' },
+        { id: '3001053', name: 'Morgan Lee', email: 'morgan.lee@example.edu', role: 'Moderator' },
+        { id: '3001064', name: 'Alex Admin', email: 'alex.admin@example.edu', role: 'Administrator' }
+    ];
 
     /** @type {import('sql.js').Database | null} */
     #db;
@@ -64,6 +76,7 @@ export class Database {
             this.#db = new SQL.Database(saved);
             this.#createTables();
             this.#hashPlainTextPasswords();
+            this.#upgradeForMembers();
             return;
         }
 
@@ -171,6 +184,73 @@ export class Database {
         }
     }
 
+    /**
+     * One-time upgrade for a file saved before member management (UC7), so
+     * everyone keeps their saved data:
+     * - users gets the email and active columns, and the seeded test accounts get
+     *   their emails;
+     * - history is rebuilt so item_id and item_name can be empty, and gets
+     *   target_member_id. Member changes (FR-EM-8) have no item. SQLite can't drop a
+     *   NOT NULL constraint in place, so the table is copied. Entry IDs are kept.
+     * Does nothing on an up-to-date file.
+     */
+    #upgradeForMembers() {
+        const userColumns = this.#query('PRAGMA table_info(users)').map(column => column.name);
+        const historyColumns = this.#query('PRAGMA table_info(history)').map(column => column.name);
+        let changed = false;
+
+        if (!userColumns.includes('email')) {
+            this.#db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''");
+            for (const seed of Database.SEED_USERS) {
+                this.#run("UPDATE users SET email = ? WHERE id = ? AND email = ''",
+                    [seed.email, seed.id]);
+            }
+            changed = true;
+        }
+        if (!userColumns.includes('active')) {
+            this.#db.exec('ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1');
+            changed = true;
+        }
+
+        if (!historyColumns.includes('target_member_id')) {
+            this.#db.exec(`
+                BEGIN;
+                ALTER TABLE history RENAME TO history_old;
+                ${Database.#HISTORY_TABLE_SQL}
+                INSERT INTO history (id, timestamp, member_id, action, item_id, item_name,
+                                     quantity, detail, hazard_acknowledged)
+                    SELECT id, timestamp, member_id, action, item_id, item_name,
+                           quantity, detail, hazard_acknowledged
+                    FROM history_old;
+                DROP TABLE history_old;
+                COMMIT;
+            `);
+            changed = true;
+        }
+
+        if (changed) {
+            this.saveData();
+        }
+    }
+
+    /**
+     * The history table. item_id and item_name are empty for member-* entries;
+     * target_member_id is empty for item transactions.
+     */
+    static #HISTORY_TABLE_SQL = `
+        CREATE TABLE IF NOT EXISTS history (
+            id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp           INTEGER NOT NULL,
+            member_id           TEXT    NOT NULL,
+            action              TEXT    NOT NULL,
+            item_id             INTEGER,
+            item_name           TEXT    NOT NULL DEFAULT '',
+            quantity            INTEGER NOT NULL DEFAULT 0,
+            detail              TEXT    NOT NULL DEFAULT '',
+            hazard_acknowledged INTEGER NOT NULL DEFAULT 0,
+            target_member_id    TEXT
+        );`;
+
     /** Create the four tables if they are missing. Safe to run on an existing file. */
     #createTables() {
         this.#db.exec(`
@@ -178,7 +258,9 @@ export class Database {
                 id            TEXT PRIMARY KEY,
                 name          TEXT NOT NULL,
                 password_hash TEXT NOT NULL,
-                role          TEXT NOT NULL DEFAULT 'User'
+                role          TEXT NOT NULL DEFAULT 'User',
+                email         TEXT NOT NULL DEFAULT '',
+                active        INTEGER NOT NULL DEFAULT 1
             );
             CREATE TABLE IF NOT EXISTS items (
                 id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -196,17 +278,7 @@ export class Database {
                 since     INTEGER NOT NULL,
                 PRIMARY KEY (member_id, item_id)
             );
-            CREATE TABLE IF NOT EXISTS history (
-                id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp           INTEGER NOT NULL,
-                member_id           TEXT    NOT NULL,
-                action              TEXT    NOT NULL,
-                item_id             INTEGER NOT NULL,
-                item_name           TEXT    NOT NULL,
-                quantity            INTEGER NOT NULL,
-                detail              TEXT    NOT NULL DEFAULT '',
-                hazard_acknowledged INTEGER NOT NULL DEFAULT 0
-            );
+            ${Database.#HISTORY_TABLE_SQL}
         `);
     }
 
@@ -214,15 +286,10 @@ export class Database {
     #seed() {
         const now = Date.now();
 
-        const users = [
-            ['3001031', 'Jim Doe', 'User'],
-            ['3001042', 'Janice Doe', 'User'],
-            ['3001053', 'Morgan Lee', 'Moderator'],
-            ['3001064', 'Alex Admin', 'Administrator']
-        ];
-        for (const [id, name, role] of users) {
-            this.#run('INSERT INTO users (id, name, password_hash, role) VALUES (?, ?, ?, ?)',
-                [id, name, hashPassword(Database.TEST_PASSWORD), role]);
+        for (const user of Database.SEED_USERS) {
+            this.#run(`INSERT INTO users (id, name, password_hash, role, email)
+                       VALUES (?, ?, ?, ?, ?)`,
+                [user.id, user.name, hashPassword(Database.TEST_PASSWORD), user.role, user.email]);
         }
 
         // Columns: name, category, description, location, total, hazard
@@ -316,13 +383,14 @@ export class Database {
 
     /** @param {Record<string, any>} row */
     static #toUser(row) {
+        const args = [row.id, row.name, row.password_hash, row.email, row.active === 1];
         switch (row.role) {
             case 'Administrator':
-                return new Administrator(row.id, row.name, row.password_hash);
+                return new Administrator(...args);
             case 'Moderator':
-                return new Moderator(row.id, row.name, row.password_hash);
+                return new Moderator(...args);
             default:
-                return new User(row.id, row.name, row.password_hash);
+                return new User(...args);
         }
     }
 
@@ -355,7 +423,8 @@ export class Database {
             itemName: row.item_name,
             quantity: row.quantity,
             detail: row.detail,
-            hazardAcknowledged: row.hazard_acknowledged === 1
+            hazardAcknowledged: row.hazard_acknowledged === 1,
+            targetMemberId: row.target_member_id
         });
     }
 
@@ -378,9 +447,10 @@ export class Database {
     }
 
     /**
-     * Add a member account. Requirements: FR-EM-1, FR-EM-2.
+     * Add a member account. Requirements: FR-EM-1, FR-EM-2, FR-EM-3.
      * The password is passed in plain text and only its bcrypt hash is stored.
-     * @param {{id: string, name: string, password: string,
+     * MemberService.validateMember() checks the name, email and role first.
+     * @param {{id: string, name: string, password: string, email?: string,
      *          role?: 'User' | 'Moderator' | 'Administrator'}} fields
      * @returns {User | {error: string}} error when the Student ID is not 7 digits or
      *          already taken, or the password fails a rule in Credentials.js
@@ -397,10 +467,49 @@ export class Database {
         if (this.getUserById(fields.id)) {
             return { error: `Student ID ${fields.id} already exists.` };
         }
-        this.#run('INSERT INTO users (id, name, password_hash, role) VALUES (?, ?, ?, ?)',
-            [fields.id, fields.name, hashPassword(fields.password), fields.role || 'User']);
+        this.#run(`INSERT INTO users (id, name, password_hash, role, email)
+                   VALUES (?, ?, ?, ?, ?)`,
+            [fields.id, fields.name, hashPassword(fields.password), fields.role || 'User',
+                fields.email || '']);
         this.saveData();
         return this.getUserById(fields.id);
+    }
+
+    /**
+     * Change a member's name, email or role. Fields left undefined keep their value.
+     * The password and Student ID can't be changed here.
+     * Requirements: FR-EM-4, UC7 step 8.
+     * @param {string} studentId
+     * @param {{name?: string, email?: string,
+     *          role?: 'User' | 'Moderator' | 'Administrator'}} fields
+     * @returns {User | {error: string}}
+     */
+    updateUser(studentId, fields) {
+        const user = this.getUserById(studentId);
+        if (!user) {
+            return { error: `No member with Student ID ${studentId}.` };
+        }
+        this.#run('UPDATE users SET name = ?, email = ?, role = ? WHERE id = ?',
+            [fields.name ?? user.getName(), fields.email ?? user.getEmail(),
+                fields.role ?? user.getRole(), studentId]);
+        this.saveData();
+        return this.getUserById(studentId);
+    }
+
+    /**
+     * Deactivate or reactivate an account. A deactivated account keeps its row,
+     * holdings and history but can't sign in. Requirements: FR-EM-5, FR-LI-4.
+     * @param {string} studentId
+     * @param {boolean} active
+     * @returns {User | {error: string}}
+     */
+    setUserActive(studentId, active) {
+        if (!this.getUserById(studentId)) {
+            return { error: `No member with Student ID ${studentId}.` };
+        }
+        this.#run('UPDATE users SET active = ? WHERE id = ?', [active ? 1 : 0, studentId]);
+        this.saveData();
+        return this.getUserById(studentId);
     }
 
     /**
@@ -638,21 +747,24 @@ export class Database {
 
     /**
      * Create and store a log entry with the next ID and the current time.
-     * Replaces: tx(). Requirements: FR-CO-6, FR-CI-4, SA.3, SE.1.
+     * Replaces: tx(). Requirements: FR-CO-6, FR-CI-4, FR-EM-8, SA.3, SE.1.
      * The item-* actions record inventory edits (UC6) by Moderators and Administrators.
-     * @param {{memberId: string,
-     *          action: 'checkout' | 'checkin' | 'item-add' | 'item-edit' | 'item-remove',
-     *          itemId: number,
-     *          itemName: string, quantity: number, detail?: string,
-     *          hazardAcknowledged?: boolean}} fields
+     * The member-* actions record member account changes (UC7) by Administrators;
+     * they pass targetMemberId and no item.
+     * @param {{memberId: string, action: string,
+     *          itemId?: number | null, itemName?: string, quantity?: number,
+     *          detail?: string, hazardAcknowledged?: boolean,
+     *          targetMemberId?: string | null}} fields
      * @returns {CheckOutHistory}
      */
     addHistory(fields) {
         this.#run(`INSERT INTO history (timestamp, member_id, action, item_id, item_name,
-                                        quantity, detail, hazard_acknowledged)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [Date.now(), fields.memberId, fields.action, fields.itemId, fields.itemName,
-                fields.quantity, fields.detail || '', fields.hazardAcknowledged ? 1 : 0]);
+                                        quantity, detail, hazard_acknowledged,
+                                        target_member_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [Date.now(), fields.memberId, fields.action, fields.itemId ?? null,
+                fields.itemName || '', fields.quantity || 0, fields.detail || '',
+                fields.hazardAcknowledged ? 1 : 0, fields.targetMemberId || null]);
         const id = this.#lastInsertId();
         this.saveData();
         return Database.#toHistory(

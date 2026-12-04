@@ -1,6 +1,7 @@
 import { Database } from './data/Database.js';
 import { Session } from './services/Session.js';
 import { InventoryService } from './services/InventoryService.js';
+import { MemberService } from './services/MemberService.js';
 import { Dialogs, Toaster } from './ui/Dialogs.js';
 import { LoginView } from './views/LoginView.js';
 import { InventoryView } from './views/InventoryView.js';
@@ -8,6 +9,7 @@ import { ItemDialog } from './views/ItemDialog.js';
 import { ItemEditor } from './views/ItemEditor.js';
 import { MyItemsView } from './views/MyItemsView.js';
 import { MembersView } from './views/MembersView.js';
+import { MemberEditor } from './views/MemberEditor.js';
 import { HistoryView } from './views/HistoryView.js';
 import { $, esc } from './utils.js';
 
@@ -53,6 +55,8 @@ export class Main {
     #session;
     /** @type {InventoryService} */
     #inventoryService;
+    /** @type {MemberService} */
+    #memberService;
     /** @type {Dialogs} */
     #dialogs;
     /** @type {Toaster} */
@@ -69,6 +73,8 @@ export class Main {
     #myItemsView;
     /** @type {MembersView} */
     #membersView;
+    /** @type {MemberEditor} */
+    #memberEditor;
     /** @type {HistoryView} */
     #historyView;
     /** @type {'inventory' | 'mine' | 'history' | 'members'} */
@@ -92,6 +98,7 @@ export class Main {
         await this.#database.loadData();
         this.#session = new Session(this.#database);
         this.#inventoryService = new InventoryService(this.#database);
+        this.#memberService = new MemberService(this.#database);
         this.#dialogs = new Dialogs($('#dlg'), $('#dlg2'));
         this.#toaster = new Toaster($('#toasts'));
 
@@ -112,7 +119,14 @@ export class Main {
             this.#session, this.#inventoryService, itemId => this.#itemDialog.open(itemId));
         this.#myItemsView = new MyItemsView(this.#mainArea, this.#database, this.#session,
             this.#inventoryService, this.#toaster);
-        this.#membersView = new MembersView(this.#mainArea, this.#database);
+        this.#membersView = new MembersView(this.#mainArea, this.#database, this.#session,
+            this.#memberService);
+        this.#memberEditor = new MemberEditor(this.#dialogs, this.#toaster, this.#database,
+            this.#session, this.#memberService, () => {
+                // The signed-in Administrator may have edited their own name
+                this.#session.refreshCurrentUser();
+                this.render();
+            });
         this.#historyView = new HistoryView(this.#mainArea, this.#database, this.#session,
             this.#inventoryService);
         this.#currentView = 'inventory';
@@ -247,13 +261,15 @@ export class Main {
         } else if (!this.#loginView.handleAction(action, el) &&
             !this.#inventoryView.handleAction(action, el) &&
             !this.#historyView.handleAction(action, el) &&
-            !this.#itemEditor.handleAction(action, el)) {
+            !this.#itemEditor.handleAction(action, el) &&
+            !this.#memberEditor.handleAction(action, el)) {
             this.#itemDialog.handleAction(action, el);
         }
     }
 
     /**
-     * Document submit listener: login, check-out, item editor and return forms.
+     * Document submit listener: login, check-out, item editor, member editor and
+     * return forms.
      * @param {SubmitEvent} event
      */
     handleSubmit(event) {
@@ -266,6 +282,8 @@ export class Main {
             this.#itemDialog.submitCheckout();
         } else if (form.id === 'itemForm') {
             this.#itemEditor.submit();
+        } else if (form.id === 'memberForm') {
+            this.#memberEditor.submit();
         } else if (form.dataset.ret) {
             this.#myItemsView.submitReturn(+form.dataset.ret);
         }

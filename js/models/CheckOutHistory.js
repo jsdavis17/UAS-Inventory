@@ -16,7 +16,12 @@ export class CheckOutHistory {
         'checkin': 'Check in',
         'item-add': 'Item added',
         'item-edit': 'Item edited',
-        'item-remove': 'Item removed'
+        'item-remove': 'Item removed',
+        'member-add': 'Member added',
+        'member-role': 'Role changed',
+        'member-edit': 'Member edited',
+        'member-deactivate': 'Member deactivated',
+        'member-reactivate': 'Member reactivated'
     };
 
     #id;
@@ -28,23 +33,27 @@ export class CheckOutHistory {
     #quantity;
     #detail;
     #hazardAcknowledged;
+    #targetMemberId;
 
     /**
+     * member-* entries (UC7) have no item: itemId is null, itemName is '' and
+     * quantity is 0. targetMemberId is the member whose account changed.
      * @param {{id: number, timestamp: number, memberId: string,
-     *          action: 'checkout' | 'checkin' | 'item-add' | 'item-edit' | 'item-remove',
-     *          itemId: number, itemName: string,
-     *          quantity: number, detail?: string, hazardAcknowledged?: boolean}} fields
+     *          action: string, itemId: number | null, itemName: string,
+     *          quantity: number, detail?: string, hazardAcknowledged?: boolean,
+     *          targetMemberId?: string | null}} fields
      */
     constructor(fields) {
         this.#id = fields.id;
         this.#timestamp = fields.timestamp;
         this.#memberId = fields.memberId;
         this.#action = fields.action;
-        this.#itemId = fields.itemId;
-        this.#itemName = fields.itemName;
+        this.#itemId = fields.itemId ?? null;
+        this.#itemName = fields.itemName || '';
         this.#quantity = fields.quantity;
         this.#detail = fields.detail || '';
         this.#hazardAcknowledged = !!fields.hazardAcknowledged;
+        this.#targetMemberId = fields.targetMemberId || null;
     }
 
     /** @returns {number} */
@@ -63,8 +72,18 @@ export class CheckOutHistory {
     }
 
     /**
+     * Student ID of the member whose account was changed, for member-* entries.
+     * Requirements: FR-EM-8.
+     * @returns {string | null} null for item transactions
+     */
+    getTargetMemberId() {
+        return this.#targetMemberId;
+    }
+
+    /**
      * item-* entries record inventory edits (UC6); quantity is then the item's total.
-     * @returns {'checkout' | 'checkin' | 'item-add' | 'item-edit' | 'item-remove'}
+     * member-* entries record member account changes (UC7).
+     * @returns {string} a key of ACTION_LABELS
      */
     getAction() {
         return this.#action;
@@ -78,7 +97,7 @@ export class CheckOutHistory {
         return CheckOutHistory.ACTION_LABELS[this.#action] || this.#action;
     }
 
-    /** @returns {number} */
+    /** @returns {number | null} null for member-* entries */
     getItemId() {
         return this.#itemId;
     }

@@ -83,9 +83,10 @@ export class InventoryService {
      * @param {User} member  must be a Moderator or Administrator
      * @param {{text?: string, memberId?: string, itemId?: string,
      *          action?: string, from?: string, to?: string}} filters
-     *        text: matches the transaction ID, item name, member ID or name, type
-     *        and details. from and to: 'YYYY-MM-DD' from a date input, both days
-     *        included.
+     *        text: matches the transaction ID, item name, member ID or name (of the
+     *        member who acted, or whose account changed), type and details.
+     *        memberId: entries where that member acted or their account changed.
+     *        from and to: 'YYYY-MM-DD' from a date input, both days included.
      * @returns {{entries: CheckOutHistory[]} | {error: string, field?: string}}
      *          field names the filter in error ('from' or 'to')
      */
@@ -124,7 +125,8 @@ export class InventoryService {
 
         return {
             entries: this.#database.getHistory().filter(entry => {
-                if (filters.memberId && entry.getMemberId() !== filters.memberId) {
+                if (filters.memberId && entry.getMemberId() !== filters.memberId &&
+                    entry.getTargetMemberId() !== filters.memberId) {
                     return false;
                 }
                 if (filters.itemId && entry.getItemId() !== +filters.itemId) {
@@ -141,11 +143,14 @@ export class InventoryService {
                 }
 
                 if (q) {
+                    const target = entry.getTargetMemberId();
                     const words = [
                         entry.getDisplayId(),
                         entry.getItemName(),
                         entry.getMemberId(),
                         names.get(entry.getMemberId()) || '',
+                        target || '',
+                        target ? names.get(target) || '' : '',
                         entry.getActionLabel(),
                         entry.getDetail()
                     ].join(' ').toLowerCase();

@@ -64,7 +64,7 @@ export class LoginView {
                         </form>
                         <div class="demo-accts">
                             <p class="small muted">Test accounts (password <code>${esc(Database.TEST_PASSWORD)}</code>):</p>
-                            ${this.#database.getUsers().map(user => `
+                            ${this.getTestAccounts().map(user => `
                                 <div>
                                     <button type="button" class="link" data-act="fill" data-id="${user.getId()}">${esc(user.getName())} (${user.getId()}) - ${user.getRole()}</button>
                                 </div>
@@ -74,6 +74,18 @@ export class LoginView {
                 </div>
             </div>
         `;
+    }
+
+    /**
+     * The seeded test accounts that still exist and are active. Accounts an
+     * Administrator added are left out: they don't use TEST_PASSWORD, and the
+     * login page shouldn't list real members.
+     * @returns {import('../models/User.js').User[]}
+     */
+    getTestAccounts() {
+        return Database.SEED_USERS
+            .map(seed => this.#database.getUserById(seed.id))
+            .filter(user => user && user.isActive());
     }
 
     /**

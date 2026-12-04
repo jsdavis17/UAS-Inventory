@@ -6,8 +6,9 @@ import { User } from './User.js';
  * Layer: Data. UML: Moderator extends User.
  * Inherits id, name and password from User (no repeated fields).
  *
- * Open question: SRS 1.3 says Moderators can update user roles, but 2.3 and UC7
- * say only Administrators edit members. canEditMembers() stays false until settled.
+ * canEditMembers() stays false: UC7 and FR-EM-1 give member management to
+ * Administrators only. (SRS 1.3 still says Moderators update user roles; the
+ * functional requirements win.)
  */
 export class Moderator extends User {
     /** @returns {'Moderator'} */

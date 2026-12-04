@@ -110,6 +110,7 @@ code,
 
 input[type=text],
 input[type=search],
+input[type=email],
 input[type=password],
 input[type=date],
 select {
@@ -541,4 +542,22 @@ textarea[aria-invalid="true"] {
 .hist-tbl .detail {
     white-space: normal;
     min-width: 180px;
+}
+
+/* Members */
+.members-tbl tr.inactive td {
+    color: #666;
+    background: #f4f4f4;
+}
+
+.row-actions {
+    white-space: nowrap;
+}
+
+.row-actions .btn + .btn {
+    margin-left: 4px;
+}
+
+input[readonly] {
+    background: #eee;
 }

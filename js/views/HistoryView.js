@@ -10,7 +10,8 @@ import { $, esc, formatDateTime, showFieldError } from '../utils.js';
  * Layer: Presentation. New (not in the skeleton). Moderators and Administrators
  * only: Main shows the tab when the user's canViewHistory() is true, and
  * InventoryService.searchHistory() checks the role again.
- * Requirements: UI-4 (viewing inventory history), FR-ED-6, FR-GN-1, FR-GN-2, SE.5.
+ * Member account changes (UC7) are listed too, with the member whose account changed.
+ * Requirements: UI-4 (viewing inventory history), FR-ED-6, FR-EM-8, FR-GN-1, FR-GN-2, SE.5.
  */
 export class HistoryView {
     /** @type {HTMLElement} */
@@ -73,7 +74,7 @@ export class HistoryView {
 
         this.#root.innerHTML = `
             <h1>Transaction history</h1>
-            <p class="lede">Every check-out, check-in and inventory edit, newest first. Entries can’t be changed.</p>
+            <p class="lede">Every check-out, check-in, inventory edit and member account change, newest first. Entries can’t be changed.</p>
             <p class="stats" id="hstats"></p>
             <form class="toolbar" role="search" data-noop="1" novalidate>
                 <div class="fld grow">
@@ -173,7 +174,7 @@ export class HistoryView {
                             <th>Date and time</th>
                             <th>Member</th>
                             <th>Type</th>
-                            <th>Item</th>
+                            <th>Item or member</th>
                             <th class="num">Qty</th>
                             <th>Details</th>
                         </tr>
@@ -181,6 +182,8 @@ export class HistoryView {
                     <tbody>
                         ${entries.map(entry => {
                             const user = this.#database.getUserById(entry.getMemberId());
+                            const targetId = entry.getTargetMemberId();
+                            const target = targetId ? this.#database.getUserById(targetId) : null;
 
                             return `
                                 <tr>
@@ -188,8 +191,10 @@ export class HistoryView {
                                     <td>${formatDateTime(entry.getTimestamp())}</td>
                                     <td>${user ? esc(user.getName()) + ' ' : ''}(<span class="mono">${esc(entry.getMemberId())}</span>)</td>
                                     <td>${esc(entry.getActionLabel())}</td>
-                                    <td>${esc(entry.getItemName())}</td>
-                                    <td class="num">${entry.getQuantity()}</td>
+                                    <td>${targetId
+                                        ? `Member: ${target ? esc(target.getName()) + ' ' : ''}(<span class="mono">${esc(targetId)}</span>)`
+                                        : esc(entry.getItemName())}</td>
+                                    <td class="num">${targetId ? '' : entry.getQuantity()}</td>
                                     <td class="detail">
                                         ${entry.isHazardAcknowledged() ? '<span class="badge b-haz">Hazard acknowledged</span> ' : ''}${esc(entry.getDetail())}
                                     </td>
@@ -213,7 +218,7 @@ export class HistoryView {
             $('#hlist').innerHTML = `
                 <div class="panel">
                     <h3>No transactions yet</h3>
-                    <p class="muted" style="margin-top:4px">Check-outs, check-ins and inventory edits will be listed here.</p>
+                    <p class="muted" style="margin-top:4px">Check-outs, check-ins, inventory edits and member changes will be listed here.</p>
                 </div>
             `;
             return;
@@ -231,8 +236,9 @@ export class HistoryView {
     }
 
     /**
-     * Every member account plus any Student ID in the log whose account was
-     * removed, sorted by name, for the Member filter.
+     * Every member account plus any Student ID in the log (as the member who
+     * acted or whose account changed) that has no account, sorted by name, for
+     * the Member filter.
      * @returns {{id: string, label: string}[]}
      */
     getMemberOptions() {
@@ -240,8 +246,10 @@ export class HistoryView {
             [u.getId(), u.getName() + ' (' + u.getId() + ')']));
 
         for (const entry of this.#database.getHistory()) {
-            if (!options.has(entry.getMemberId())) {
-                options.set(entry.getMemberId(), entry.getMemberId());
+            for (const id of [entry.getMemberId(), entry.getTargetMemberId()]) {
+                if (id && !options.has(id)) {
+                    options.set(id, id);
+                }
             }
         }
 
@@ -253,7 +261,8 @@ export class HistoryView {
 
     /**
      * Every item that appears in the log, named as in its newest entry (deleted
-     * items keep their name), sorted by name, for the Item filter.
+     * items keep their name), sorted by name, for the Item filter. Member
+     * changes have no item and are left out.
      * @returns {{id: number, name: string}[]}
      */
     getItemOptions() {
@@ -261,7 +270,9 @@ export class HistoryView {
 
         // Oldest first, so later entries overwrite with the newest name
         for (const entry of this.#database.getHistory()) {
-            names.set(entry.getItemId(), entry.getItemName());
+            if (entry.getItemId() != null) {
+                names.set(entry.getItemId(), entry.getItemName());
+            }
         }
 
         return [...names].map(([id, name]) => ({
